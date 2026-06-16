@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.qzh.adx.material.mapper.MaterialMapper">
+
+    <select id="summarizeByBatchNo" resultType="DramaMaterialSummaryDto">
+        SELECT drama_name      AS dramaName,
+               drama_type      AS dramaType,
+               online_time     AS onlineTime,
+               video_link      AS videoLink,
+               copyright_owner AS copyrightOwner,
+               COUNT(1)        AS materialCount
+        FROM adx_material
+        WHERE batch_no = #{batchNo}
+          AND deleted = 0
+        GROUP BY drama_name, drama_type, online_time, video_link, copyright_owner
+        ORDER BY materialCount DESC
+    </select>
+
+</mapper>
