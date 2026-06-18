@@ -22,8 +22,9 @@ CREATE TABLE IF NOT EXISTS `adx_drama` (
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除标识（0=未删，1=已删）',
-    UNIQUE KEY `uk_adx_drama_external_id` (`drama_external_id`) COMMENT 'NiKa 剧目唯一约束',
-    KEY `idx_adx_drama_batch_no` (`batch_no`) COMMENT '批次号索引'
+    KEY `idx_adx_drama_external_id` (`drama_external_id`) COMMENT 'NiKa 剧目索引',
+    KEY `idx_adx_drama_batch_no` (`batch_no`) COMMENT '批次号索引',
+    KEY `idx_adx_drama_name_material` (`drama_name`, `material_external_id`) COMMENT '剧名+素材ID去重查询索引'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='NiKa 剧名搜索 ADX 最高曝光素材表';
 
 CREATE TABLE IF NOT EXISTS `adx_capture_batch` (
@@ -63,7 +64,8 @@ CREATE TABLE IF NOT EXISTS `adx_material` (
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除标识（0=未删，1=已删）',
-    UNIQUE KEY `uk_adx_material_external_id` (`material_external_id`) COMMENT '素材外部ID唯一约束',
+    KEY `idx_adx_material_external_id` (`material_external_id`) COMMENT '素材外部ID索引',
     KEY `idx_adx_material_batch_no` (`batch_no`) COMMENT '批次号索引',
-    KEY `idx_adx_material_drama_name` (`drama_name`) COMMENT '剧名索引'
+    KEY `idx_adx_material_drama_name` (`drama_name`) COMMENT '剧名索引',
+    KEY `idx_adx_material_name_id` (`drama_name`, `material_external_id`) COMMENT '剧名+素材ID去重查询索引'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='定时抓取当日新增 Top 素材表';

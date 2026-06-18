@@ -42,10 +42,6 @@ public class AdxProperties {
      * 排行榜抓取相关配置
      */
     private final RankingCapture rankingCapture = new RankingCapture();
-    /**
-     * Nika相关配置
-     */
-    private final Nika nika = new Nika();
 
     /**
      * 爬虫配置类
@@ -89,6 +85,10 @@ public class AdxProperties {
          */
         private String searchIndustryCountPath = "/api/app/material/searchIndustryCount";
         /**
+         * 短剧热榜列表API路径
+         */
+        private String playletHotRankingPath = "/api/app/playlet/listHotRanking";
+        /**
          * 额外的HTTP请求头
          */
         private Map<String, String> extraHeaders = new HashMap<>();
@@ -97,9 +97,17 @@ public class AdxProperties {
          */
         private Map<String, String> materialSearchParams = new HashMap<>();
         /**
+         * 短剧热榜参数
+         */
+        private Map<String, String> playletHotRankingParams = new HashMap<>();
+        /**
          * 短剧素材搜索参数
          */
         private Map<String, String> playletMaterialSearchParams = new HashMap<>();
+        /**
+         * ranking 抓取时按 playletId 查素材参数（全周期高曝光）
+         */
+        private Map<String, String> rankingMaterialSearchParams = new HashMap<>();
         /**
          * searchMaterial 剧名检索字段名（浏览器 Payload 为 searchKey）
          */
@@ -243,6 +251,16 @@ public class AdxProperties {
          */
         @Min(1)
         private int dailyTopN = 200;
+        /**
+         * 每批抓取短剧数量
+         */
+        @Min(1)
+        private int playletBatchSize = 10;
+        /**
+         * 批内并行抓取短剧线程数
+         */
+        @Min(1)
+        private int playletParallelism = 4;
     }
 
     /**
@@ -297,98 +315,16 @@ public class AdxProperties {
          */
         @Min(0)
         private int jitterMaxSeconds = 180;
+        /**
+         * listHotRanking 查询日偏移：1 表示查前一天
+         */
+        @Min(0)
+        private int hotRankingDayOffset = 1;
+        /**
+         * ranking 素材全周期窗口天数（含结束日）
+         */
+        @Min(1)
+        private int materialCycleDays = 3;
     }
 
-    /**
-     * Nika配置类
-     */
-    @Data
-    public static class Nika {
-        /**
-         * 统一网关地址（例如 http://127.0.0.1:8080）。
-         * 未单独配置 ai/socket/auth base-url 时将回退使用该值。
-         */
-        private String baseUrl = "";
-        private String aiBaseUrl = "";
-        private String socketBaseUrl = "";
-        private String authBaseUrl = "";
-        /**
-         * Nika认证配置
-         */
-        private final Auth auth = new Auth();
-        /**
-         * Nika AI配置
-         */
-        private final Ai ai = new Ai();
-        /**
-         * Nika Socket配置
-         */
-        private final Socket socket = new Socket();
-
-        /**
-         * 获取AI服务的基地址URL
-         * 如果aiBaseUrl不为空则返回aiBaseUrl，否则返回baseUrl作为默认值
-         *
-         * @return 返回AI服务的基地址URL
-         */
-        public String getAiBaseUrl() {
-            return org.springframework.util.StringUtils.hasText(aiBaseUrl) ? aiBaseUrl : baseUrl;
-        }
-
-        /**
-         * 获取Socket服务的基地址URL
-         * 如果socketBaseUrl不为空则返回socketBaseUrl，否则返回baseUrl作为默认值
-         *
-         * @return 返回Socket服务的基地址URL
-         */
-        public String getSocketBaseUrl() {
-            return org.springframework.util.StringUtils.hasText(socketBaseUrl) ? socketBaseUrl : baseUrl;
-        }
-
-        /**
-         * 获取认证服务的基地址URL
-         * 如果authBaseUrl不为空则返回authBaseUrl，否则返回baseUrl作为默认值
-         *
-         * @return 返回认证服务的基地址URL
-         */
-        public String getAuthBaseUrl() {
-            return org.springframework.util.StringUtils.hasText(authBaseUrl) ? authBaseUrl : baseUrl;
-        }
-
-        @Data
-        public static class Auth {
-            /**
-             * true 时自动调用登录接口获取 token。
-             */
-            private boolean autoLogin = false;
-            private String loginPath = "/auth/login";
-            private String username = "";
-            private String password = "";
-            /**
-             * 当 autoLogin=false 时使用静态 token（可写 Bearer 前缀，也可只写 token）。
-             */
-            private String token = "";
-        }
-
-        /**
-         * AI类，包含两个私有属性，分别用于存储提交路径和轮询路径
-         * 使用@Data注解自动生成getter、setter、toString等方法
-         */
-        @Data
-        public static class Ai {
-            // 提交路径，默认值为"/drama/highlight/mediakit/submit"
-            private String submitPath = "/drama/highlight/mediakit/submit";
-            // 轮询路径，默认值为"/drama/highlight/mediakit/poll"
-            private String pollPath = "/drama/highlight/mediakit/poll";
-        }
-
-        @Data
-        public static class Socket {
-            private String sendPath = "/socket/message/send";
-            /**
-             * true: 使用 from-source=inner；false: 使用 Bearer token 鉴权。
-             */
-            private boolean useInnerAuth = true;
-        }
-    }
 }

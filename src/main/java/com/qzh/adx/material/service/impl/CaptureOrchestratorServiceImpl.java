@@ -26,17 +26,22 @@ import com.qzh.adx.nika.service.ShortDramasRankingCaptureService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -58,31 +63,42 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
 
     /** 定时任务：adx_material 存当日新增 Top200，不写 adx_drama */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public CaptureReportResponse runCaptureTask() {
         String batchNo = LocalDateTime.now().format(BATCH_NO_FORMATTER);
+        return runCaptureTask(batchNo);
+    }
+
+    @Override
+    public CaptureReportResponse runCaptureTask(String batchNo) {
         CaptureBatchEntity batch = createRunningBatch(batchNo);
-        int totalFetched = 0;
-        int newFetched = 0;
-        int duplicateFiltered = 0;
+        AtomicInteger totalFetched = new AtomicInteger(0);
+        AtomicInteger newFetched = new AtomicInteger(0);
+        AtomicInteger duplicateFiltered = new AtomicInteger(0);
 
         try {
-            humanDelay.pauseScheduleJitter();
-            List<ScrapedMaterial> dailyMaterials = adxCrawlerService.fetchTodayNewMaterials(
-                    LocalDate.now(), adxProperties.getLimits().getDailyTopN());
-            totalFetched += dailyMaterials.size();
-            SaveResult dailySaveResult = saveMaterials(dailyMaterials, batchNo);
-            newFetched += dailySaveResult.newCount();
-            duplicateFiltered += dailySaveResult.duplicateCount();
+            if (!isHttpTriggered()) {
+                humanDelay.pauseScheduleJitter();
+            }
+            adxCrawlerService.fetchTodayNewMaterialsByBatch(
+                    LocalDate.now(),
+                    adxProperties.getLimits().getDailyTopN(),
+                    adxProperties.getLimits().getPlayletBatchSize(),
+                    batchMaterials -> {
+                        SaveResult saveResult = saveMaterials(batchMaterials, batchNo);
+                        totalFetched.addAndGet(saveResult.newCount());
+                        newFetched.addAndGet(saveResult.newCount());
+                        duplicateFiltered.addAndGet(saveResult.duplicateCount());
+                    });
 
             int uploadedCount = uploadService.uploadByBatchNo(batchNo);
-            CaptureReportResponse report = buildReport(batchNo, totalFetched, newFetched, duplicateFiltered);
+            CaptureReportResponse report = buildReport(batchNo, totalFetched.get(), newFetched.get(), duplicateFiltered.get());
             notificationService.notifyCaptureResult(report);
-            finishBatch(batch, BatchStatus.SUCCESS, totalFetched, newFetched, duplicateFiltered,
+            finishBatch(batch, BatchStatus.SUCCESS, totalFetched.get(), newFetched.get(), duplicateFiltered.get(),
                     "dailyMaterial uploaded=" + uploadedCount);
             return report;
         } catch (Exception ex) {
-            finishBatch(batch, BatchStatus.FAILED, totalFetched, newFetched, duplicateFiltered, ex.getMessage());
+            finishBatch(batch, BatchStatus.FAILED, totalFetched.get(), newFetched.get(), duplicateFiltered.get(),
+                    ex.getMessage());
             throw ex;
         }
     }
@@ -102,7 +118,9 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
         int duplicateFiltered = 0;
 
         try {
-            humanDelay.pauseRankingCaptureJitter();
+            if (!isHttpTriggered()) {
+                humanDelay.pauseRankingCaptureJitter();
+            }
             List<ShortDramasRankingEntity> pending = shortDramasRankingCaptureService.listPendingForCapture(
                     adxProperties.getRankingCapture().getBatchSize(),
                     adxProperties.getRankingCapture().getRankingCategory());
@@ -111,7 +129,10 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
             log.info("Ranking capture start, batchNo={}, pendingRecords={}, uniquePlayletNames={}",
                     batchNo, pending.size(), playletCount);
 
-            for (Map.Entry<String, List<ShortDramasRankingEntity>> entry : grouped.entrySet()) {
+            List<Map.Entry<String, List<ShortDramasRankingEntity>>> groupedEntries = new ArrayList<>(grouped.entrySet());
+            Collections.shuffle(groupedEntries);
+
+            for (Map.Entry<String, List<ShortDramasRankingEntity>> entry : groupedEntries) {
                 String playletName = entry.getKey();
                 List<ShortDramasRankingEntity> rankingRecords = entry.getValue();
                 List<Long> rankingIds = rankingRecords.stream()
@@ -119,20 +140,43 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
                         .collect(Collectors.toList());
                 ShortDramasRankingEntity rankingRef = rankingRecords.getFirst();
                 try {
-                    var topMaterial = adxCrawlerService.fetchTopMaterialByPlayletName(playletName, targetDate);
-                    if (topMaterial.isEmpty()) {
+                    List<ScrapedMaterial> topMaterials = adxCrawlerService.fetchTopMaterialsByPlayletName(
+                            playletName, targetDate, adxProperties.getRankingCapture().getSearchPageSize());
+                    if (topMaterials.isEmpty()) {
                         shortDramasRankingCaptureService.markStatusByIds(rankingIds, RankingAdxCrawlStatus.NO_RESULT);
                         noResultCount++;
                         continue;
                     }
-                    SaveResult saveResult = saveRankingDrama(rankingRef, topMaterial.get(), batchNo);
-                    if (saveResult.newCount() == 0 && saveResult.duplicateCount() == 0) {
+                    Set<String> existingMaterialIds = loadExistingDramaMaterialIds(playletName);
+                    List<ScrapedMaterial> newMaterials = new ArrayList<>();
+                    int duplicatedCount = 0;
+                    for (ScrapedMaterial material : topMaterials) {
+                        if (!StringUtils.hasText(material.getMaterialExternalId())) {
+                            continue;
+                        }
+                        String materialId = material.getMaterialExternalId().trim();
+                        if (existingMaterialIds.contains(materialId)) {
+                            duplicatedCount++;
+                            continue;
+                        }
+                        existingMaterialIds.add(materialId);
+                        newMaterials.add(material);
+                    }
+
+                    int savedCount = 0;
+                    for (ScrapedMaterial material : newMaterials) {
+                        SaveResult saveResult = saveRankingDrama(rankingRef, material, batchNo);
+                        savedCount += saveResult.newCount();
+                    }
+                    log.info("Ranking capture playletName={}, fetched={}, saved={}, duplicated={}",
+                            playletName, newMaterials.size(), savedCount, duplicatedCount);
+                    if (savedCount == 0 && duplicatedCount == 0) {
                         shortDramasRankingCaptureService.markStatusByIds(rankingIds, RankingAdxCrawlStatus.FAILED);
                         failedCount++;
                         continue;
                     }
-                    newFetched += saveResult.newCount();
-                    duplicateFiltered += saveResult.duplicateCount();
+                    newFetched += savedCount;
+                    duplicateFiltered += duplicatedCount;
                     shortDramasRankingCaptureService.markStatusByIds(rankingIds, RankingAdxCrawlStatus.SUCCESS);
                     successCount++;
                 } catch (Exception ex) {
@@ -188,6 +232,21 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
                 latest.getDuplicateFiltered());
     }
 
+    @Override
+    public CaptureReportResponse getReportByBatchNo(String batchNo) {
+        if (!StringUtils.hasText(batchNo)) {
+            return CaptureReportResponse.empty();
+        }
+        CaptureBatchEntity batch = captureBatchMapper.selectOne(new LambdaQueryWrapper<CaptureBatchEntity>()
+                .eq(CaptureBatchEntity::getBatchNo, batchNo.trim())
+                .last("limit 1"));
+        if (batch == null) {
+            return CaptureReportResponse.empty();
+        }
+        return buildReport(batch.getBatchNo(), batch.getTotalFetched(), batch.getNewFetched(),
+                batch.getDuplicateFiltered());
+    }
+
     private CaptureBatchEntity createRunningBatch(String batchNo) {
         CaptureBatchEntity entity = new CaptureBatchEntity();
         entity.setBatchNo(batchNo);
@@ -212,9 +271,10 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
     }
 
     private SaveResult saveMaterials(List<ScrapedMaterial> materials, String batchNo) {
+        FilterResult filtered = filterDailyMaterialsBeforeInsert(materials);
         int newCount = 0;
-        int duplicateCount = 0;
-        for (ScrapedMaterial scraped : materials) {
+        int duplicateCount = filtered.duplicateCount();
+        for (ScrapedMaterial scraped : filtered.materials()) {
             SaveResult result = saveDailyMaterial(scraped, batchNo);
             newCount += result.newCount();
             duplicateCount += result.duplicateCount();
@@ -223,20 +283,14 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
     }
 
     private SaveResult saveDailyMaterial(ScrapedMaterial scraped, String batchNo) {
-        if (scraped.getMaterialExternalId() == null || scraped.getMaterialExternalId().isBlank()) {
+        if (!StringUtils.hasText(scraped.getDramaName()) || !StringUtils.hasText(scraped.getMaterialExternalId())) {
             return new SaveResult(0, 0);
-        }
-        MaterialEntity existing = materialMapper.selectOne(new LambdaQueryWrapper<MaterialEntity>()
-                .eq(MaterialEntity::getMaterialExternalId, scraped.getMaterialExternalId())
-                .last("limit 1"));
-        if (existing != null) {
-            return new SaveResult(0, 1);
         }
 
         MaterialEntity entity = new MaterialEntity();
-        entity.setMaterialExternalId(scraped.getMaterialExternalId());
+        entity.setMaterialExternalId(scraped.getMaterialExternalId().trim());
         entity.setDramaId(null);
-        entity.setDramaName(scraped.getDramaName());
+        entity.setDramaName(scraped.getDramaName().trim());
         entity.setDramaType(scraped.getDramaType());
         entity.setOnlineTime(scraped.getOnlineTime());
         entity.setVideoLink(scraped.getVideoLink());
@@ -256,25 +310,19 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
         if (ranking == null || !StringUtils.hasText(ranking.getPlayletName())) {
             return new SaveResult(0, 0);
         }
-        if (scraped.getMaterialExternalId() == null || scraped.getMaterialExternalId().isBlank()) {
+        if (!StringUtils.hasText(scraped.getMaterialExternalId())) {
             return new SaveResult(0, 0);
         }
 
+        String playletName = ranking.getPlayletName().trim();
         String dramaExternalId = resolveDramaExternalId(ranking);
-        DramaEntity existing = dramaMapper.selectOne(new LambdaQueryWrapper<DramaEntity>()
-                .eq(DramaEntity::getDramaExternalId, dramaExternalId)
-                .last("limit 1"));
-        if (existing != null && scraped.getMaterialExternalId().equals(existing.getMaterialExternalId())) {
-            return new SaveResult(0, 1);
-        }
-
-        DramaEntity drama = existing == null ? new DramaEntity() : existing;
+        DramaEntity drama = new DramaEntity();
         drama.setDramaExternalId(dramaExternalId);
-        drama.setDramaName(ranking.getPlayletName().trim());
+        drama.setDramaName(playletName);
         drama.setDramaType(resolveDramaType(ranking));
         drama.setRankingCategory(ranking.getRankingCategory());
         drama.setPlayletRanking(ranking.getPlayletRanking());
-        drama.setMaterialExternalId(scraped.getMaterialExternalId());
+        drama.setMaterialExternalId(scraped.getMaterialExternalId().trim());
         drama.setExposure(Objects.requireNonNullElse(scraped.getExposure(), 0L));
         drama.setOnlineTime(scraped.getOnlineTime());
         drama.setVideoLink(scraped.getVideoLink());
@@ -283,12 +331,61 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
         drama.setCopyrightOwner(scraped.getCopyrightOwner());
         drama.setBatchNo(batchNo);
 
-        if (existing == null) {
-            dramaMapper.insert(drama);
-            return new SaveResult(1, 0);
-        }
-        dramaMapper.updateById(drama);
+        dramaMapper.insert(drama);
         return new SaveResult(1, 0);
+    }
+
+    private FilterResult filterDailyMaterialsBeforeInsert(List<ScrapedMaterial> materials) {
+        if (materials == null || materials.isEmpty()) {
+            return new FilterResult(List.of(), 0);
+        }
+        Map<String, Set<String>> existingByDramaName = new HashMap<>();
+        List<ScrapedMaterial> filtered = new ArrayList<>();
+        int duplicateCount = 0;
+
+        for (ScrapedMaterial scraped : materials) {
+            if (!StringUtils.hasText(scraped.getDramaName()) || !StringUtils.hasText(scraped.getMaterialExternalId())) {
+                continue;
+            }
+            String dramaName = scraped.getDramaName().trim();
+            String materialId = scraped.getMaterialExternalId().trim();
+            Set<String> existingMaterialIds = existingByDramaName.computeIfAbsent(
+                    dramaName, this::loadExistingDailyMaterialIds);
+            if (existingMaterialIds.contains(materialId)) {
+                duplicateCount++;
+                continue;
+            }
+            existingMaterialIds.add(materialId);
+            filtered.add(scraped);
+        }
+
+        return new FilterResult(filtered, duplicateCount);
+    }
+
+    private Set<String> loadExistingDailyMaterialIds(String dramaName) {
+        List<MaterialEntity> existingRows = materialMapper.selectList(new LambdaQueryWrapper<MaterialEntity>()
+                .eq(MaterialEntity::getDramaName, dramaName)
+                .isNotNull(MaterialEntity::getMaterialExternalId));
+        Set<String> ids = new HashSet<>();
+        for (MaterialEntity row : existingRows) {
+            if (StringUtils.hasText(row.getMaterialExternalId())) {
+                ids.add(row.getMaterialExternalId().trim());
+            }
+        }
+        return ids;
+    }
+
+    private Set<String> loadExistingDramaMaterialIds(String playletName) {
+        List<DramaEntity> existingRows = dramaMapper.selectList(new LambdaQueryWrapper<DramaEntity>()
+                .eq(DramaEntity::getDramaName, playletName)
+                .isNotNull(DramaEntity::getMaterialExternalId));
+        Set<String> ids = new HashSet<>();
+        for (DramaEntity row : existingRows) {
+            if (StringUtils.hasText(row.getMaterialExternalId())) {
+                ids.add(row.getMaterialExternalId().trim());
+            }
+        }
+        return ids;
     }
 
     private RankingCaptureReportResponse buildRankingReport(String batchNo, int playletCount, int successCount,
@@ -328,13 +425,18 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
         return "";
     }
 
+    private boolean isHttpTriggered() {
+        return RequestContextHolder.getRequestAttributes() != null;
+    }
+
     private CaptureReportResponse buildReport(String batchNo, int totalFetched, int newFetched, int duplicateFiltered) {
-        List<DramaMaterialSummaryDto> items = materialMapper.summarizeByBatchNo(batchNo);
         CaptureBatchEntity batch = captureBatchMapper.selectOne(new LambdaQueryWrapper<CaptureBatchEntity>()
                 .eq(CaptureBatchEntity::getBatchNo, batchNo)
                 .last("limit 1"));
+        List<DramaMaterialSummaryDto> items = materialMapper.summarizeByBatchNo(batchNo);
         return CaptureReportResponse.builder()
                 .batchNo(batchNo)
+                .batchStatus(batch == null ? "" : batch.getBatchStatus())
                 .finishedAt(batch == null ? null : batch.getFinishedAt())
                 .totalFetched(totalFetched)
                 .newFetched(newFetched)
@@ -344,5 +446,8 @@ public class CaptureOrchestratorServiceImpl implements CaptureOrchestratorServic
     }
 
     private record SaveResult(int newCount, int duplicateCount) {
+    }
+
+    private record FilterResult(List<ScrapedMaterial> materials, int duplicateCount) {
     }
 }

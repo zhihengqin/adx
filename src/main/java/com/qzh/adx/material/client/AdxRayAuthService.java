@@ -238,7 +238,7 @@ public class AdxRayAuthService {
                 .header("Origin", adxProperties.getCrawler().getBaseUrl())                 // 设置源站点
                 .header("Referer", authReferer())                                          // 设置引用页面
                 .header("Content-Language", "zh-cn")                                       // 设置内容语言
-                .header("X-Request-With", "XMLHttpRequest")                                // 设置AJAX请求标识
+                .header("X-Requested-With", "XMLHttpRequest")                              // 设置AJAX请求标识
                 .header("S", AdxRaySignUtil.dailyHeaderS())                                // 设置每日签名
                 .GET()                                                                     // 设置GET方法
                 .build();                                                                  // 构建请求对象
@@ -333,7 +333,10 @@ public class AdxRayAuthService {
      * 处理参数签名、请求构建、发送等流程
      */
     private JsonNode postFormInternal(String apiPath, Map<String, String> formParams) {
-        humanDelay.pauseBeforeAction("POST " + apiPath);
+        // 登录验证码有效期很短，登录请求不再额外延迟，减少“验证码错误”概率。
+        if (!LOGIN_PATH.equals(apiPath)) {
+            humanDelay.pauseBeforeAction("POST " + apiPath);
+        }
         String url = normalizeUrl(adxProperties.getCrawler().getBaseUrl(), apiPath);
         Map<String, String> signedParams = AdxRaySignUtil.withSignature(formParams);
         String body = signedParams.entrySet().stream()
@@ -350,7 +353,7 @@ public class AdxRayAuthService {
                 .header("Origin", adxProperties.getCrawler().getBaseUrl())
                 .header("Referer", authReferer())
                 .header("Content-Language", "zh-cn")
-                .header("X-Request-With", "XMLHttpRequest")
+                .header("X-Requested-With", "XMLHttpRequest")
                 .header("S", AdxRaySignUtil.dailyHeaderS())
                 /**
                  * 检查是否存在会话Cookie

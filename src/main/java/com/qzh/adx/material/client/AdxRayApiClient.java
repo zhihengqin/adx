@@ -79,6 +79,9 @@ public class AdxRayApiClient {
                              AdxRayRequestPacing pacing) {
         // 根据请求节奏类型执行不同的延迟处理
         switch (pacing) {
+            case NONE -> {
+                // 手动触发时可关闭延迟以提升速度
+            }
             case PLAYLET -> humanDelay.pauseBeforePlayletSearch("POST " + apiPath + " playletSearch");
             case PAGED -> humanDelay.pauseBeforePagedAction("POST " + apiPath, pageId);
             default -> humanDelay.pauseBeforeAction("POST " + apiPath);

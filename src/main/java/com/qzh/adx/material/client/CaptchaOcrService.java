@@ -94,7 +94,7 @@ public class CaptchaOcrService {
         if (code == null) {
             return null;
         }
-        return code.replaceAll("[^A-Za-z0-9]", "");
+        return code.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
     }
 
     private String extractCode(String jsonBody, String resultPath) {

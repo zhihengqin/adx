@@ -11,9 +11,9 @@ spring:
       lazy: true
       datasource:
         adx:
-          url: jdbc:mysql://127.0.0.1:3306/adx?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
-          username: root
-          password: root
+          url: jdbc:mysql://192.168.2.86:3306/nika_basic_content?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+          username: nikaPlaylet
+          password: a748BzAk8WDyCRfX
           driver-class-name: com.mysql.cj.jdbc.Driver
         nika:
           url: jdbc:mysql://192.168.2.86:3306/nika_byte_dance?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
@@ -47,7 +47,7 @@ adx:
       url: http://127.0.0.1:9898/ocr
       image-param-name: imageBase64
       result-path: data.text
-      max-attempts: 3
+      max-attempts: 8
   crawler:
     base-url: https://adxray-app.dataeye.com
     connect-timeout-ms: 5000
@@ -56,18 +56,19 @@ adx:
     referer: https://adxray-app.dataeye.com/creative/material
     search-material-path: /api/app/material/searchMaterial
     search-industry-count-path: /api/app/material/searchIndustryCount
+    playlet-hot-ranking-path: /api/app/playlet/listHotRanking
+    playlet-hot-ranking-params:
+      pageId: "1"
+      pageSize: "50"
+      day: "${today}"
     material-search-params:
-      "0": "0"
-      "1": "2"
       sortBy: EXPOSURE_NUM
       startDate: "${today}"
       endDate: "${today}"
-      industry: "02"
       onlyShowNew: "true"
       pageId: "1"
       pageSize: "40"
       isSimilar: "0"
-      pageName: MATERIAL
     playlet-name-param: searchKey
     playlet-material-search-params:
       "0": "0"
@@ -84,6 +85,18 @@ adx:
       onlyShowNew: "true"
       searchType: ALL
       matchType: "1"
+    ranking-material-search-params:
+      "0": "0"
+      "1": "2"
+      sortBy: EXPOSURE_NUM
+      pageId: "1"
+      pageSize: "40"
+      isSimilar: "0"
+      pageName: MATERIAL
+      isdemoPage: "false"
+      industry: "02"
+      searchType: ALL
+      matchType: "1"
     human-delay:
       enabled: true
       min-ms: 800
@@ -93,11 +106,13 @@ adx:
       playlet-min-ms: 1500
       playlet-max-ms: 4500
   schedule:
-    cron: 0 0 * * * ?
+    cron: 0 0 10-17 * * ?
     jitter-enabled: true
     jitter-max-seconds: 600
   limits:
-    daily-top-n: 200
+    daily-top-n: 20
+    playlet-batch-size: 10
+    playlet-parallelism: 4
   ranking-capture:
     batch-size: 300
     search-page-size: 40
@@ -106,25 +121,7 @@ adx:
     retry-failed: true
     jitter-enabled: true
     jitter-max-seconds: 600
+    hot-ranking-day-offset: 1
+    material-cycle-days: 3
   upload:
     review-account: default_review_account
-  nika:
-    # 可配网关地址（例如 http://127.0.0.1:8080），也可分别配置 ai/socket/auth-base-url
-    base-url: http://192.168.2.86:8080
-    ai-base-url: http://192.168.2.86:58104
-    socket-base-url: http://192.168.2.86:9328
-    auth-base-url: http://192.168.2.86:8080
-    auth:
-      # true: 自动调用 loginPath 获取 token；false: 使用 token
-      auto-login: false
-      login-path: /auth/login
-      username: ""
-      password: ""
-      token: ""
-    ai:
-      submit-path: /drama/highlight/mediakit/submit
-      poll-path: /drama/highlight/mediakit/poll
-    socket:
-      send-path: /socket/message/send
-      # socket 控制器默认是 @InnerAuth，建议走 from-source=inner
-      use-inner-auth: true

@@ -21,6 +21,14 @@ public class AdxRayMaterialParser {
     };
 
     public List<ScrapedMaterial> parseMaterials(JsonNode response, int topN) {
+        return parseMaterials(response, topN, true);
+    }
+
+    public List<ScrapedMaterial> parseMaterialsAllowMissingExternalId(JsonNode response, int topN) {
+        return parseMaterials(response, topN, false);
+    }
+
+    private List<ScrapedMaterial> parseMaterials(JsonNode response, int topN, boolean requireExternalId) {
         JsonNode listNode = findListNode(response);
         if (listNode == null || !listNode.isArray()) {
             return List.of();
@@ -29,7 +37,7 @@ public class AdxRayMaterialParser {
         List<ScrapedMaterial> materials = new ArrayList<>();
         for (JsonNode item : listNode) {
             ScrapedMaterial material = toScrapedMaterial(item);
-            if (material.getMaterialExternalId() != null && !material.getMaterialExternalId().isBlank()) {
+            if (!requireExternalId || (material.getMaterialExternalId() != null && !material.getMaterialExternalId().isBlank())) {
                 materials.add(material);
             }
         }
@@ -72,9 +80,12 @@ public class AdxRayMaterialParser {
                 "materialId", "id", "creativeId", "material_id", "materialNo"));
         material.setDramaExternalId(firstText(item,
                 "playletId", "dramaId", "productId", "shortPlayId", "playlet_id"));
+        // 素材名称只认 ADX 接口里的短剧字段：
+        // 1) playletName
+        // 2) materialPlaylets.name
+        // 其他字段（如 productName）不再兜底，避免把非素材名当作素材名。
         material.setDramaName(firstText(item,
-                "playletName", "materialPlaylets.name", "dramaName", "productName", "creative.productName",
-                "shortPlayName", "title", "name"));
+                "playletName", "materialPlaylets.name"));
         material.setDramaType(firstText(item,
                 "playletType", "playletTag", "materialPlaylets.playletTag", "dramaType", "industryType",
                 "industryName", "categoryName", "industries"));

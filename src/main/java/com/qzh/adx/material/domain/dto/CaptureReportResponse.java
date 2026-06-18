@@ -10,6 +10,7 @@ import java.util.List;
 @Builder
 public class CaptureReportResponse {
     private String batchNo;
+    private String batchStatus;
     private LocalDateTime finishedAt;
     private Integer totalFetched;
     private Integer newFetched;
@@ -20,6 +21,7 @@ public class CaptureReportResponse {
     public static CaptureReportResponse empty() {
         return CaptureReportResponse.builder()
                 .batchNo("")
+                .batchStatus("")
                 .finishedAt(null)
                 .totalFetched(0)
                 .newFetched(0)
