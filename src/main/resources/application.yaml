@@ -55,7 +55,6 @@ adx:
     user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36
     referer: https://adxray-app.dataeye.com/creative/material
     search-material-path: /api/app/material/searchMaterial
-    search-industry-count-path: /api/app/material/searchIndustryCount
     playlet-hot-ranking-path: /api/app/playlet/listHotRanking
     playlet-hot-ranking-params:
       pageId: "1"
@@ -106,22 +105,31 @@ adx:
       playlet-min-ms: 1500
       playlet-max-ms: 4500
   schedule:
-    cron: 0 0 10-17 * * ?
-    jitter-enabled: true
+    daily-cron: 0 0 10-17 * * ?
+    ranking-cron: 0 30 10-17 * * ?
+    jitter-enabled: false
     jitter-max-seconds: 600
   limits:
     daily-top-n: 20
     playlet-batch-size: 10
     playlet-parallelism: 4
+  nika:
+    enabled: true
+    use-gateway: false
+    direct-base-url: http://192.168.2.86:58105
+    direct-fetch-material-path: /adx/tos/fetch/material
+    gateway-base-url: http://test.nika.xingvision.cn/prod-api
+    gateway-fetch-material-path: /basic/adx/tos/fetch/material
+    connect-timeout-ms: 10000
+    read-timeout-ms: 7200000
+    scoped-read-timeout-ms: 600000
   ranking-capture:
     batch-size: 300
     search-page-size: 40
     require-name-match: false
     retry-no-result: true
     retry-failed: true
-    jitter-enabled: true
+    jitter-enabled: false
     jitter-max-seconds: 600
     hot-ranking-day-offset: 1
     material-cycle-days: 3
-  upload:
-    review-account: default_review_account

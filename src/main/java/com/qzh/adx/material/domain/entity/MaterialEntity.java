@@ -15,7 +15,9 @@ public class MaterialEntity {
     private Long id;
 
     private String materialExternalId;
+    private String adxId;
     private Long dramaId;
+    private String dramaExternalId;
     private String dramaName;
     private String dramaType;
     private LocalDateTime onlineTime;
@@ -24,6 +26,8 @@ public class MaterialEntity {
     private Integer videoHeight;
     private String copyrightOwner;
     private String sourceType;
+    private Integer rankingCategory;
+    private Integer playletRanking;
     private String batchNo;
     private Long exposure;
     private String reviewAccount;

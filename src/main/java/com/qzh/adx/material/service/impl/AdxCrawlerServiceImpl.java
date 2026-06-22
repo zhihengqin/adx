@@ -21,7 +21,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -37,17 +36,6 @@ public class AdxCrawlerServiceImpl implements AdxCrawlerService {
     private final AdxRayApiClient adxRayApiClient;
     private final AdxRayAuthService adxRayAuthService;
     private final AdxRayMaterialParser adxRayMaterialParser;
-
-    @Override
-    public List<ScrapedMaterial> fetchTodayNewMaterials(LocalDate targetDate, int topN) {
-        List<ScrapedMaterial> allMaterials = new ArrayList<>();
-        fetchTodayNewMaterialsByBatch(
-                targetDate,
-                topN,
-                adxProperties.getLimits().getPlayletBatchSize(),
-                allMaterials::addAll);
-        return allMaterials;
-    }
 
     @Override
     public void fetchTodayNewMaterialsByBatch(LocalDate targetDate, int topN, int playletBatchSize,
@@ -140,15 +128,6 @@ public class AdxCrawlerServiceImpl implements AdxCrawlerService {
             return materials;
         }
         return new ArrayList<>(materials.subList(0, topN));
-    }
-
-    @Override
-    public Optional<ScrapedMaterial> fetchTopMaterialByPlayletName(String playletName, LocalDate targetDate) {
-        List<ScrapedMaterial> materials = fetchTopMaterialsByPlayletName(playletName, targetDate, 1);
-        if (materials.isEmpty()) {
-            return Optional.empty();
-        }
-        return Optional.of(materials.getFirst());
     }
 
     private boolean matchesSearchKey(ScrapedMaterial material, String searchKey) {

@@ -35,13 +35,13 @@ public class AdxProperties {
      */
     private final Limits limits = new Limits();
     /**
-     * 上传相关配置
-     */
-    private final Upload upload = new Upload();
-    /**
      * 排行榜抓取相关配置
      */
     private final RankingCapture rankingCapture = new RankingCapture();
+    /**
+     * NiKa 网关调用配置
+     */
+    private final Nika nika = new Nika();
 
     /**
      * 爬虫配置类
@@ -80,10 +80,6 @@ public class AdxProperties {
          * 搜索素材API路径
          */
         private String searchMaterialPath = "/api/app/material/searchMaterial";
-        /**
-         * 搜索行业数量API路径
-         */
-        private String searchIndustryCountPath = "/api/app/material/searchIndustryCount";
         /**
          * 短剧热榜列表API路径
          */
@@ -226,10 +222,15 @@ public class AdxProperties {
     @Data
     public static class Schedule {
         /**
-         * cron表达式
+         * 日榜抓取 cron（每小时）
          */
         @NotBlank
-        private String cron = "0 0 * * * ?";
+        private String dailyCron = "0 0 10-17 * * ?";
+        /**
+         * 时速榜抓取 cron（在日榜后半小时执行）
+         */
+        @NotBlank
+        private String rankingCron = "0 30 10-17 * * ?";
         /**
          * 是否启用随机抖动
          */
@@ -261,18 +262,6 @@ public class AdxProperties {
          */
         @Min(1)
         private int playletParallelism = 4;
-    }
-
-    /**
-     * 上传配置类
-     */
-    @Data
-    public static class Upload {
-        /**
-         * 审核账户
-         */
-        @NotBlank
-        private String reviewAccount;
     }
 
     /**
@@ -325,6 +314,53 @@ public class AdxProperties {
          */
         @Min(1)
         private int materialCycleDays = 3;
+    }
+
+    /**
+     * NiKa 调用配置
+     */
+    @Data
+    public static class Nika {
+        /**
+         * 是否启用抓取后自动触发 NiKa 短链转长链
+         */
+        private boolean enabled = true;
+        /**
+         * true=走网关（需配置白名单）；false=直连 nika-basic（无需 token）
+         */
+        private boolean useGateway = false;
+        /**
+         * 直连 nika-basic 地址，例如 http://192.168.2.86:58105
+         */
+        @NotBlank
+        private String directBaseUrl = "http://192.168.2.86:58105";
+        /**
+         * 直连路径（服务内路径）
+         */
+        @NotBlank
+        private String directFetchMaterialPath = "/adx/tos/fetch/material";
+        /**
+         * 网关入口，例如 http://nika.xingvision.cn/prod-api
+         */
+        @NotBlank
+        private String gatewayBaseUrl = "http://test.nika.xingvision.cn/prod-api";
+        /**
+         * 网关路径（带 /basic 前缀）
+         */
+        @NotBlank
+        private String gatewayFetchMaterialPath = "/basic/adx/tos/fetch/material";
+        @Min(100)
+        private int connectTimeoutMs = 10_000;
+        /**
+         * 全表批处理读超时（毫秒）
+         */
+        @Min(1000)
+        private int readTimeoutMs = 7_200_000;
+        /**
+         * 按剧 scoped 转链读超时（毫秒）
+         */
+        @Min(1000)
+        private int scopedReadTimeoutMs = 600_000;
     }
 
 }

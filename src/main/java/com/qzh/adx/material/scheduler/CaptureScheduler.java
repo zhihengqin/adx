@@ -12,11 +12,17 @@ import org.springframework.stereotype.Component;
 public class CaptureScheduler {
 
     private final CaptureOrchestratorService captureOrchestratorService;
-    @Scheduled(cron = "${adx.schedule.cron}")
-    public void executeHourlyCapture() {
-        log.info("Start scheduled capture task");
+    @Scheduled(cron = "${adx.schedule.daily-cron}")
+    public void executeDailyCapture() {
+        log.info("Start scheduled daily capture task");
         captureOrchestratorService.runCaptureTask();
+        log.info("Scheduled daily capture task finished");
+    }
+
+    @Scheduled(cron = "${adx.schedule.ranking-cron}")
+    public void executeRankingCapture() {
+        log.info("Start scheduled ranking capture task");
         captureOrchestratorService.runRankingCaptureTask();
-        log.info("Scheduled capture task finished");
+        log.info("Scheduled ranking capture task finished");
     }
 }
